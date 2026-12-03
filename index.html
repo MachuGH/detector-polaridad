@@ -25,16 +25,9 @@
       padding: 20px;
     }
     .estado {
-      font-size: 2.2rem;
+      font-size: 2.6rem;
       font-weight: 800;
-      text-shadow: 0 2px 10px rgba(0,0,0,0.6);
-    }
-    .secuencia {
-      margin-top: 12px;
-      font-size: 1.2rem;
-      background: rgba(0,0,0,0.45);
-      padding: 8px 16px;
-      border-radius: 999px;
+      text-shadow: 0 2px 12px rgba(0,0,0,0.65);
     }
     .controles {
       background: #1c1c1c;
@@ -66,12 +59,11 @@
 <body>
   <div id="pantalla">
     <div class="estado" id="textoEstado">ESPERANDO</div>
-    <div class="secuencia" id="secuencia">Secuencia: —</div>
   </div>
 
   <div class="controles">
     <button id="btnIniciar">Activar Micrófono</button>
-    <button id="btnLimpiar" class="secundario">Reiniciar Secuencia</button>
+    <button id="btnLimpiar" class="secundario">Reiniciar Pantalla</button>
 
     <label>
       Umbral de clic: <span id="valUmbral">0.15</span>
@@ -88,11 +80,8 @@
     let audioCtx, analyser, dataArray;
     let escuchando = false;
     let bloqueadoHasta = 0;
-    let historial = [];
 
-    const pantalla = document.getElementById("pantalla");
     const textoEstado = document.getElementById("textoEstado");
-    const secuenciaEl = document.getElementById("secuencia");
     const umbralInput = document.getElementById("umbral");
     const cooldownInput = document.getElementById("cooldown");
 
@@ -104,10 +93,8 @@
     };
 
     document.getElementById("btnLimpiar").onclick = () => {
-      historial = [];
-      secuenciaEl.textContent = "Secuencia: —";
       document.body.style.backgroundColor = "#111";
-      textoEstado.textContent = "ESPERANDO";
+      textoEstado.textContent = escuchando ? "ESCUCHANDO..." : "ESPERANDO";
     };
 
     document.getElementById("btnIniciar").onclick = async () => {
@@ -139,10 +126,6 @@
 
       document.body.style.backgroundColor = color;
       textoEstado.textContent = etiqueta;
-
-      historial.push(esPositivo ? "VERDE" : "ROJO");
-      if (historial.length > 6) historial.shift();
-      secuenciaEl.textContent = "Secuencia: " + historial.join(" → ");
     }
 
     function loop() {
