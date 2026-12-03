@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Detector de Polaridad por Clic</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #111;
+      color: #fff;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      transition: background-color 0.08s ease;
+    }
+    #pantalla {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 20px;
+    }
+    .estado {
+      font-size: 2.2rem;
+      font-weight: 800;
+      text-shadow: 0 2px 10px rgba(0,0,0,0.6);
+    }
+    .secuencia {
+      margin-top: 12px;
+      font-size: 1.2rem;
+      background: rgba(0,0,0,0.45);
+      padding: 8px 16px;
+      border-radius: 999px;
+    }
+    .controles {
+      background: #1c1c1c;
+      padding: 16px;
+      display: grid;
+      gap: 12px;
+      border-top: 1px solid #333;
+    }
+    button {
+      padding: 12px;
+      font-size: 1rem;
+      font-weight: 600;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      background: #2563eb;
+      color: white;
+    }
+    button.secundario {
+      background: #374151;
+    }
+    label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+  <div id="pantalla">
+    <div class="estado" id="textoEstado">ESPERANDO</div>
+    <div class="secuencia" id="secuencia">Secuencia: —</div>
+  </div>
+
+  <div class="controles">
+    <button id="btnIniciar">Activar Micrófono</button>
+    <button id="btnLimpiar" class="secundario">Reiniciar Secuencia</button>
+
+    <label>
+      Umbral de clic: <span id="valUmbral">0.15</span>
+      <input type="range" id="umbral" min="0.03" max="0.60" step="0.01" value="0.15" />
+    </label>
+
+    <label>
+      Bloqueo anti-rebote (ms): <span id="valCooldown">350</span>
+      <input type="range" id="cooldown" min="100" max="800" step="25" value="350" />
+    </label>
+  </div>
+
+  <script>
+    let audioCtx, analyser, dataArray;
+    let escuchando = false;
+    let bloqueadoHasta = 0;
+    let historial = [];
+
+    const pantalla = document.getElementById("pantalla");
+    const textoEstado = document.getElementById("textoEstado");
+    const secuenciaEl = document.getElementById("secuencia");
+    const umbralInput = document.getElementById("umbral");
+    const cooldownInput = document.getElementById("cooldown");
+
+    umbralInput.oninput = () => {
+      document.getElementById("valUmbral").textContent = parseFloat(umbralInput.value).toFixed(2);
+    };
+    cooldownInput.oninput = () => {
+      document.getElementById("valCooldown").textContent = cooldownInput.value;
+    };
+
+    document.getElementById("btnLimpiar").onclick = () => {
+      historial = [];
+      secuenciaEl.textContent = "Secuencia: —";
+      document.body.style.backgroundColor = "#111";
+      textoEstado.textContent = "ESPERANDO";
+    };
+
+    document.getElementById("btnIniciar").onclick = async () => {
+      if (escuchando) return;
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false
+        }
+      });
+
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const source = audioCtx.createMediaStreamSource(stream);
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 2048;
+      dataArray = new Float32Array(analyser.fftSize);
+      source.connect(analyser);
+
+      escuchando = true;
+      textoEstado.textContent = "ESCUCHANDO...";
+      loop();
+    };
+
+    function registrarColor(signo) {
+      const esPositivo = signo > 0;
+      const color = esPositivo ? "#16a34a" : "#dc2626";
+      const etiqueta = esPositivo ? "VERDE (+)" : "ROJO (-)";
+
+      document.body.style.backgroundColor = color;
+      textoEstado.textContent = etiqueta;
+
+      historial.push(esPositivo ? "VERDE" : "ROJO");
+      if (historial.length > 6) historial.shift();
+      secuenciaEl.textContent = "Secuencia: " + historial.join(" → ");
+    }
+
+    function loop() {
+      if (!escuchando) return;
+      analyser.getFloatTimeDomainData(dataArray);
+
+      const ahora = performance.now();
+      const umbral = parseFloat(umbralInput.value);
+      const cooldown = parseFloat(cooldownInput.value);
+
+      if (ahora >= bloqueadoHasta) {
+        let maxPos = 0;
+        let maxNeg = 0;
+
+        for (let i = 0; i < dataArray.length; i++) {
+          const v = dataArray[i];
+          if (v > maxPos) maxPos = v;
+          if (v < maxNeg) maxNeg = v;
+        }
+
+        const absNeg = Math.abs(maxNeg);
+        if (maxPos >= umbral || absNeg >= umbral) {
+          if (maxPos >= absNeg) {
+            registrarColor(1);
+          } else {
+            registrarColor(-1);
+          }
+          bloqueadoHasta = ahora + cooldown;
+        }
+      }
+
+      requestAnimationFrame(loop);
+    }
+  </script>
+</body>
+</html>
