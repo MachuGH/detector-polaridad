@@ -7,15 +7,23 @@
   <link rel="manifest" href="./manifest.json" />
   <title>Detector de Polaridad por Clic</title>
   <style>
+    * {
+      box-sizing: border-box;
+    }
     body {
       margin: 0;
       font-family: system-ui, -apple-system, sans-serif;
-      background: #111;
-      color: #fff;
+      background-color: #111111;
+      color: #ffffff;
       display: flex;
       flex-direction: column;
       height: 100vh;
-      transition: background-color 0.06s ease;
+    }
+    body.flash-verde {
+      background-color: #16a34a !important;
+    }
+    body.flash-rojo {
+      background-color: #dc2626 !important;
     }
     .barra-mic {
       padding: 10px 16px;
@@ -24,6 +32,7 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 8px;
       font-size: 0.85rem;
       font-weight: 700;
     }
@@ -32,6 +41,7 @@
       border-radius: 999px;
       background: #374151;
       color: #f9fafb;
+      white-space: nowrap;
     }
     .mic-badge.activo {
       background: #15803d;
@@ -53,13 +63,18 @@
     .estado {
       font-size: 2.6rem;
       font-weight: 800;
-      text-shadow: 0 2px 12px rgba(0,0,0,0.65);
+      text-shadow: 0 2px 12px rgba(0, 0, 0, 0.75);
     }
     .offline-tag {
       margin-top: 12px;
       font-size: 0.85rem;
       color: #d1d5db;
-      text-shadow: 0 1px 6px rgba(0,0,0,0.6);
+      text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7);
+    }
+    .version-tag {
+      margin-top: 6px;
+      font-size: 0.75rem;
+      color: #9ca3af;
     }
     .controles {
       background: #1c1c1c;
@@ -87,6 +102,8 @@
     label {
       display: flex;
       justify-content: space-between;
+      align-items: center;
+      gap: 12px;
       font-size: 0.9rem;
     }
   </style>
@@ -100,6 +117,7 @@
   <div id="pantalla">
     <div class="estado" id="textoEstado">ESPERANDO</div>
     <div class="offline-tag" id="estadoOffline">Preparando modo sin conexión...</div>
+    <div class="version-tag">Build v4-destello</div>
   </div>
 
   <div class="controles">
@@ -126,7 +144,7 @@
     const umbralInput = document.getElementById("umbral");
     const cooldownInput = document.getElementById("cooldown");
 
-    const DURACION_DESTELLO_MS = 220;
+    const DURACION_DESTELLO_MS = 260;
 
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
@@ -149,7 +167,8 @@
         clearTimeout(timerApagado);
         timerApagado = null;
       }
-      document.body.style.backgroundColor = "#111";
+      document.body.classList.remove("flash-verde", "flash-rojo");
+      document.body.style.backgroundColor = "#111111";
       textoEstado.textContent = escuchando ? "ESCUCHANDO..." : "ESPERANDO";
     }
 
@@ -254,14 +273,16 @@
 
     function registrarColor(signo) {
       const esPositivo = signo > 0;
-      const color = esPositivo ? "#16a34a" : "#dc2626";
       const etiqueta = esPositivo ? "VERDE (+)" : "ROJO (-)";
 
       if (timerApagado) {
         clearTimeout(timerApagado);
+        timerApagado = null;
       }
 
-      document.body.style.backgroundColor = color;
+      document.body.classList.remove("flash-verde", "flash-rojo");
+      document.body.classList.add(esPositivo ? "flash-verde" : "flash-rojo");
+      document.body.style.backgroundColor = esPositivo ? "#16a34a" : "#dc2626";
       textoEstado.textContent = etiqueta;
 
       timerApagado = setTimeout(() => {
