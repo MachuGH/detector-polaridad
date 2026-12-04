@@ -1,4 +1,4 @@
-const CACHE_NAME = "polaridad-offline-v1";
+const CACHE_NAME = "polaridad-offline-v2";
 const ARCHIVOS = [
   "./",
   "./index.html",
