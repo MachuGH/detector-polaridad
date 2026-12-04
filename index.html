@@ -17,6 +17,30 @@
       height: 100vh;
       transition: background-color 0.08s ease;
     }
+    .barra-mic {
+      padding: 10px 16px;
+      background: #181818;
+      border-bottom: 1px solid #2b2b2b;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.85rem;
+      font-weight: 700;
+    }
+    .mic-badge {
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #374151;
+      color: #f9fafb;
+    }
+    .mic-badge.activo {
+      background: #15803d;
+      color: #ffffff;
+    }
+    .mic-badge.aviso {
+      background: #b45309;
+      color: #ffffff;
+    }
     #pantalla {
       flex: 1;
       display: flex;
@@ -34,7 +58,8 @@
     .offline-tag {
       margin-top: 12px;
       font-size: 0.85rem;
-      color: #9ca3af;
+      color: #d1d5db;
+      text-shadow: 0 1px 6px rgba(0,0,0,0.6);
     }
     .controles {
       background: #1c1c1c;
@@ -53,6 +78,9 @@
       background: #2563eb;
       color: white;
     }
+    button.activo {
+      background: #059669;
+    }
     button.secundario {
       background: #374151;
     }
@@ -64,6 +92,11 @@
   </style>
 </head>
 <body>
+  <div class="barra-mic">
+    <span id="detalleMic">Micrófono sin iniciar</span>
+    <span id="badgeMic" class="mic-badge">MIC: APAGADO</span>
+  </div>
+
   <div id="pantalla">
     <div class="estado" id="textoEstado">ESPERANDO</div>
     <div class="offline-tag" id="estadoOffline">Preparando modo sin conexión...</div>
@@ -86,6 +119,12 @@
 
   <script>
     const estadoOffline = document.getElementById("estadoOffline");
+    const badgeMic = document.getElementById("badgeMic");
+    const detalleMic = document.getElementById("detalleMic");
+    const btnIniciar = document.getElementById("btnIniciar");
+    const textoEstado = document.getElementById("textoEstado");
+    const umbralInput = document.getElementById("umbral");
+    const cooldownInput = document.getElementById("cooldown");
 
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
@@ -99,13 +138,32 @@
       });
     }
 
-    let audioCtx, analyser, dataArray;
+    let audioCtx, analyser, dataArray, mediaStream, rafId;
     let escuchando = false;
     let bloqueadoHasta = 0;
 
-    const textoEstado = document.getElementById("textoEstado");
-    const umbralInput = document.getElementById("umbral");
-    const cooldownInput = document.getElementById("cooldown");
+    function actualizarEstadoMic(estado, mensaje, etiquetaBtn) {
+      badgeMic.classList.remove("activo", "aviso");
+      btnIniciar.classList.remove("activo");
+
+      if (estado === "activo") {
+        badgeMic.textContent = "MIC: ACTIVO";
+        badgeMic.classList.add("activo");
+        btnIniciar.textContent = etiquetaBtn || "Micrófono Activado (Pausar)";
+        btnIniciar.classList.add("activo");
+      } else if (estado === "aviso") {
+        badgeMic.textContent = "MIC: REVISAR";
+        badgeMic.classList.add("aviso");
+        btnIniciar.textContent = etiquetaBtn || "Reintentar Micrófono";
+      } else {
+        badgeMic.textContent = "MIC: APAGADO";
+        btnIniciar.textContent = etiquetaBtn || "Activar Micrófono";
+      }
+
+      if (mensaje) {
+        detalleMic.textContent = mensaje;
+      }
+    }
 
     umbralInput.oninput = () => {
       document.getElementById("valUmbral").textContent = parseFloat(umbralInput.value).toFixed(2);
@@ -119,26 +177,69 @@
       textoEstado.textContent = escuchando ? "ESCUCHANDO..." : "ESPERANDO";
     };
 
-    document.getElementById("btnIniciar").onclick = async () => {
-      if (escuchando) return;
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: false,
-          noiseSuppression: false,
-          autoGainControl: false
+    async function detenerMicrofono(mensaje = "Micrófono pausado") {
+      escuchando = false;
+      if (rafId) cancelAnimationFrame(rafId);
+      if (mediaStream) {
+        mediaStream.getTracks().forEach(track => track.stop());
+        mediaStream = null;
+      }
+      if (audioCtx && audioCtx.state !== "closed") {
+        await audioCtx.close().catch(() => {});
+        audioCtx = null;
+      }
+      actualizarEstadoMic("apagado", mensaje, "Activar Micrófono");
+      textoEstado.textContent = "ESPERANDO";
+    }
+
+    btnIniciar.onclick = async () => {
+      if (escuchando) {
+        await detenerMicrofono("Micrófono pausado por el usuario");
+        return;
+      }
+
+      try {
+        actualizarEstadoMic("aviso", "Solicitando acceso al micrófono...", "Activando...");
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false
+          }
+        });
+
+        const audioTracks = mediaStream.getAudioTracks();
+        if (!audioTracks.length || audioTracks[0].readyState !== "live") {
+          throw new Error("La pista de audio no está activa");
         }
-      });
 
-      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      const source = audioCtx.createMediaStreamSource(stream);
-      analyser = audioCtx.createAnalyser();
-      analyser.fftSize = 2048;
-      dataArray = new Float32Array(analyser.fftSize);
-      source.connect(analyser);
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === "suspended") {
+          await audioCtx.resume();
+        }
 
-      escuchando = true;
-      textoEstado.textContent = "ESCUCHANDO...";
-      loop();
+        const source = audioCtx.createMediaStreamSource(mediaStream);
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 2048;
+        dataArray = new Float32Array(analyser.fftSize);
+        source.connect(analyser);
+
+        audioTracks[0].onended = () => {
+          detenerMicrofono("Se perdió la señal del micrófono");
+        };
+
+        escuchando = true;
+        actualizarEstadoMic(
+          "activo",
+          `Confirmado: ${audioTracks[0].label || "Micrófono del dispositivo"} en vivo`,
+          "Micrófono Activado (Pausar)"
+        );
+        textoEstado.textContent = "ESCUCHANDO...";
+        loop();
+      } catch (err) {
+        await detenerMicrofono("No se pudo activar: revisa el permiso del micrófono");
+        textoEstado.textContent = "SIN MICRÓFONO";
+      }
     };
 
     function registrarColor(signo) {
@@ -151,7 +252,12 @@
     }
 
     function loop() {
-      if (!escuchando) return;
+      if (!escuchando || !analyser) return;
+
+      if (audioCtx && audioCtx.state === "suspended") {
+        audioCtx.resume().catch(() => {});
+      }
+
       analyser.getFloatTimeDomainData(dataArray);
 
       const ahora = performance.now();
@@ -179,6 +285,11 @@
         }
       }
 
+      rafId = requestAnimationFrame(loop);
+    }
+  </script>
+</body>
+</html>
       requestAnimationFrame(loop);
     }
   </script>
