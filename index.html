@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#111111" />
   <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" href="./icon-512.png" />
+  <link rel="apple-touch-icon" href="./icon-512.png" />
   <title>Detector de Polaridad por Clic</title>
   <style>
     * {
@@ -96,8 +98,11 @@
     button.activo {
       background: #059669;
     }
-    button.secundario {
-      background: #374151;
+    button.emisor {
+      background: #d97706;
+    }
+    button.emisor.emitiendo {
+      background: #b45309;
     }
     label {
       display: flex;
@@ -117,12 +122,12 @@
   <div id="pantalla">
     <div class="estado" id="textoEstado">ESPERANDO</div>
     <div class="offline-tag" id="estadoOffline">Preparando modo sin conexión...</div>
-    <div class="version-tag">Build v4-destello</div>
+    <div class="version-tag">Build v6-icono</div>
   </div>
 
   <div class="controles">
     <button id="btnIniciar">Activar Micrófono</button>
-    <button id="btnLimpiar" class="secundario">Reiniciar Pantalla</button>
+    <button id="btnEmitirClic" class="emisor">Emitir Clic de Prueba</button>
 
     <label>
       Umbral de clic: <span id="valUmbral">0.15</span>
@@ -140,11 +145,13 @@
     const badgeMic = document.getElementById("badgeMic");
     const detalleMic = document.getElementById("detalleMic");
     const btnIniciar = document.getElementById("btnIniciar");
+    const btnEmitirClic = document.getElementById("btnEmitirClic");
     const textoEstado = document.getElementById("textoEstado");
     const umbralInput = document.getElementById("umbral");
     const cooldownInput = document.getElementById("cooldown");
 
     const DURACION_DESTELLO_MS = 260;
+    const INTERVALO_CLIC_MS = 850;
 
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
@@ -159,7 +166,9 @@
     }
 
     let audioCtx, analyser, dataArray, mediaStream, rafId, timerApagado;
+    let genCtx, timerEmisor;
     let escuchando = false;
+    let emitiendo = false;
     let bloqueadoHasta = 0;
 
     function apagarPantalla() {
@@ -169,7 +178,11 @@
       }
       document.body.classList.remove("flash-verde", "flash-rojo");
       document.body.style.backgroundColor = "#111111";
-      textoEstado.textContent = escuchando ? "ESCUCHANDO..." : "ESPERANDO";
+      if (emitiendo) {
+        textoEstado.textContent = "EMITIENDO CLIC...";
+      } else {
+        textoEstado.textContent = escuchando ? "ESCUCHANDO..." : "ESPERANDO";
+      }
     }
 
     function actualizarEstadoMic(estado, mensaje, etiquetaBtn) {
@@ -202,8 +215,77 @@
       document.getElementById("valCooldown").textContent = cooldownInput.value;
     };
 
-    document.getElementById("btnLimpiar").onclick = () => {
+    function reproducirPulsoPolaridad() {
+      if (!genCtx) {
+        genCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (genCtx.state === "suspended") {
+        genCtx.resume();
+      }
+
+      const sampleRate = genCtx.sampleRate;
+      const duracionSeg = 0.045;
+      const totalMuestras = Math.floor(sampleRate * duracionSeg);
+      const buffer = genCtx.createBuffer(1, totalMuestras, sampleRate);
+      const canal = buffer.getChannelData(0);
+
+      const subidaMuestras = Math.floor(sampleRate * 0.0012);
+      for (let i = 0; i < totalMuestras; i++) {
+        if (i < subidaMuestras) {
+          canal[i] = Math.sin((i / subidaMuestras) * (Math.PI / 2)) * 0.95;
+        } else {
+          const t = (i - subidaMuestras) / (totalMuestras - subidaMuestras);
+          canal[i] = 0.95 * Math.exp(-6.5 * t) * Math.cos(Math.PI * 0.5 * t);
+        }
+      }
+
+      const source = genCtx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(genCtx.destination);
+      source.start();
+
+      document.body.classList.add("flash-verde");
+      document.body.style.backgroundColor = "#16a34a";
+      setTimeout(() => {
+        if (emitiendo) {
+          document.body.classList.remove("flash-verde");
+          document.body.style.backgroundColor = "#111111";
+        }
+      }, 120);
+    }
+
+    function detenerEmisor() {
+      emitiendo = false;
+      if (timerEmisor) {
+        clearInterval(timerEmisor);
+        timerEmisor = null;
+      }
+      btnEmitirClic.classList.remove("emitiendo");
+      btnEmitirClic.textContent = "Emitir Clic de Prueba";
       apagarPantalla();
+    }
+
+    btnEmitirClic.onclick = async () => {
+      if (emitiendo) {
+        detenerEmisor();
+        return;
+      }
+
+      if (escuchando) {
+        await detenerMicrofono("Micrófono pausado mientras se emite el clic");
+      }
+
+      emitiendo = true;
+      btnEmitirClic.classList.add("emitiendo");
+      btnEmitirClic.textContent = "Detener Clic de Prueba";
+      textoEstado.textContent = "EMITIENDO CLIC...";
+
+      reproducirPulsoPolaridad();
+      timerEmisor = setInterval(() => {
+        if (emitiendo) {
+          reproducirPulsoPolaridad();
+        }
+      }, INTERVALO_CLIC_MS);
     };
 
     async function detenerMicrofono(mensaje = "Micrófono pausado") {
@@ -222,6 +304,10 @@
     }
 
     btnIniciar.onclick = async () => {
+      if (emitiendo) {
+        detenerEmisor();
+      }
+
       if (escuchando) {
         await detenerMicrofono("Micrófono pausado por el usuario");
         return;
