@@ -157,7 +157,7 @@
       window.addEventListener("load", () => {
         navigator.serviceWorker.register("./sw.js")
           .then(() => {
-            estadoOffline.textContent = "Listo para usar sin internet MACHU";
+            estadoOffline.textContent = "Listo para usar sin internet Machu";
           })
           .catch(() => {
             estadoOffline.textContent = "Modo sin conexión no disponible";
