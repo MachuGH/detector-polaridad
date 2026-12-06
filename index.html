@@ -85,6 +85,12 @@
       gap: 12px;
       border-top: 1px solid #333;
     }
+    .fila-emisor {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 10px;
+      align-items: stretch;
+    }
     button {
       padding: 12px;
       font-size: 1rem;
@@ -104,6 +110,14 @@
     button.emisor.emitiendo {
       background: #b45309;
     }
+    button.polaridad-btn {
+      background: #15803d;
+      min-width: 145px;
+      font-size: 0.92rem;
+    }
+    button.polaridad-btn.negativo {
+      background: #b91c1c;
+    }
     label {
       display: flex;
       justify-content: space-between;
@@ -122,12 +136,16 @@
   <div id="pantalla">
     <div class="estado" id="textoEstado">ESPERANDO</div>
     <div class="offline-tag" id="estadoOffline">Preparando modo sin conexión...</div>
-    <div class="version-tag">Build v6-icono</div>
+    <div class="version-tag">Build v7-polaridad-clic</div>
   </div>
 
   <div class="controles">
     <button id="btnIniciar">Activar Micrófono</button>
-    <button id="btnEmitirClic" class="emisor">Emitir Clic de Prueba</button>
+
+    <div class="fila-emisor">
+      <button id="btnEmitirClic" class="emisor">Emitir Clic de Prueba</button>
+      <button id="btnPolaridadClic" class="polaridad-btn" type="button">Clic: Positivo (+)</button>
+    </div>
 
     <label>
       Umbral de clic: <span id="valUmbral">0.15</span>
@@ -146,6 +164,7 @@
     const detalleMic = document.getElementById("detalleMic");
     const btnIniciar = document.getElementById("btnIniciar");
     const btnEmitirClic = document.getElementById("btnEmitirClic");
+    const btnPolaridadClic = document.getElementById("btnPolaridadClic");
     const textoEstado = document.getElementById("textoEstado");
     const umbralInput = document.getElementById("umbral");
     const cooldownInput = document.getElementById("cooldown");
@@ -169,7 +188,26 @@
     let genCtx, timerEmisor;
     let escuchando = false;
     let emitiendo = false;
+    let polaridadClic = 1; // 1 = Positivo (+), -1 = Negativo (-)
     let bloqueadoHasta = 0;
+
+    function actualizarBotonPolaridad() {
+      if (polaridadClic > 0) {
+        btnPolaridadClic.textContent = "Clic: Positivo (+)";
+        btnPolaridadClic.classList.remove("negativo");
+      } else {
+        btnPolaridadClic.textContent = "Clic: Negativo (-)";
+        btnPolaridadClic.classList.add("negativo");
+      }
+    }
+
+    btnPolaridadClic.onclick = () => {
+      polaridadClic = polaridadClic > 0 ? -1 : 1;
+      actualizarBotonPolaridad();
+      if (emitiendo) {
+        textoEstado.textContent = polaridadClic > 0 ? "EMITIENDO (+)..." : "EMITIENDO (-)...";
+      }
+    };
 
     function apagarPantalla() {
       if (timerApagado) {
@@ -179,7 +217,7 @@
       document.body.classList.remove("flash-verde", "flash-rojo");
       document.body.style.backgroundColor = "#111111";
       if (emitiendo) {
-        textoEstado.textContent = "EMITIENDO CLIC...";
+        textoEstado.textContent = polaridadClic > 0 ? "EMITIENDO (+)..." : "EMITIENDO (-)...";
       } else {
         textoEstado.textContent = escuchando ? "ESCUCHANDO..." : "ESPERANDO";
       }
@@ -231,12 +269,14 @@
 
       const subidaMuestras = Math.floor(sampleRate * 0.0012);
       for (let i = 0; i < totalMuestras; i++) {
+        let muestra;
         if (i < subidaMuestras) {
-          canal[i] = Math.sin((i / subidaMuestras) * (Math.PI / 2)) * 0.95;
+          muestra = Math.sin((i / subidaMuestras) * (Math.PI / 2)) * 0.95;
         } else {
           const t = (i - subidaMuestras) / (totalMuestras - subidaMuestras);
-          canal[i] = 0.95 * Math.exp(-6.5 * t) * Math.cos(Math.PI * 0.5 * t);
+          muestra = 0.95 * Math.exp(-6.5 * t) * Math.cos(Math.PI * 0.5 * t);
         }
+        canal[i] = muestra * polaridadClic;
       }
 
       const source = genCtx.createBufferSource();
@@ -244,11 +284,16 @@
       source.connect(genCtx.destination);
       source.start();
 
-      document.body.classList.add("flash-verde");
-      document.body.style.backgroundColor = "#16a34a";
+      const claseFlash = polaridadClic > 0 ? "flash-verde" : "flash-rojo";
+      const colorFlash = polaridadClic > 0 ? "#16a34a" : "#dc2626";
+
+      document.body.classList.remove("flash-verde", "flash-rojo");
+      document.body.classList.add(claseFlash);
+      document.body.style.backgroundColor = colorFlash;
+
       setTimeout(() => {
         if (emitiendo) {
-          document.body.classList.remove("flash-verde");
+          document.body.classList.remove("flash-verde", "flash-rojo");
           document.body.style.backgroundColor = "#111111";
         }
       }, 120);
@@ -278,7 +323,7 @@
       emitiendo = true;
       btnEmitirClic.classList.add("emitiendo");
       btnEmitirClic.textContent = "Detener Clic de Prueba";
-      textoEstado.textContent = "EMITIENDO CLIC...";
+      textoEstado.textContent = polaridadClic > 0 ? "EMITIENDO (+)..." : "EMITIENDO (-)...";
 
       reproducirPulsoPolaridad();
       timerEmisor = setInterval(() => {
